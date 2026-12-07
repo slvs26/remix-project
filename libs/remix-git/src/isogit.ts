@@ -118,17 +118,32 @@ const fetch = async (input: fetchInputType, fsConfig: isoGitFSConfig, plugin: Pl
   return await git.fetch({ ...fsConfig, ...cmd, ...proxy })
 }
 
+/**
+ * Clones `branch` the way `git clone --branch` does. isomorphic-git resolves a short name
+ * against refs/tags before refs/heads, so a tag named like the branch would be checked out
+ * instead, with a detached HEAD. Ask for refs/heads/<branch> first, and fall back to the
+ * short name, which finds a tag, only when the remote has no such branch.
+ */
+const cloneBranch = async (cmd: Omit<Parameters<typeof git.clone>[0], 'ref'>, branch?: string) => {
+  if (!branch || branch.startsWith('refs/')) return git.clone({ ...cmd, ref: branch })
+  try {
+    return await git.clone({ ...cmd, ref: `refs/heads/${branch}` })
+  } catch (e) {
+    if (e?.code !== git.Errors.NotFoundError.code) throw e
+    return git.clone({ ...cmd, ref: branch })
+  }
+}
+
 const clone = async (input: cloneInputType, fsConfig: isoGitFSConfig, plugin: Plugin | ElectronBasePluginClient) => {
   const proxy = await isoGit.addIsomorphicGitProxyConfig(input, plugin)
   const cmd = {
     url: input.url,
     singleBranch: input.singleBranch,
-    ref: input.branch,
     depth: input.depth || 10,
     dir: input.dir,
     input
   }
-  await git.clone({ ...fsConfig, ...cmd, ...proxy })
+  await cloneBranch({ ...fsConfig, ...cmd, ...proxy }, input.branch)
 }
 
 const getAuthor = async (input, plugin: any) => {
@@ -347,5 +362,6 @@ export const isoGit = {
   pull,
   fetch,
   getGitHubUser,
-  clone
+  clone,
+  cloneBranch
 }
